@@ -117,7 +117,15 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
 .panel a{color:var(--cyan)}
 .panel form{display:flex;gap:8px}
 #searchbox{width:min(560px,90vw)}
-#results{max-height:46vh;overflow-y:auto;margin-top:10px}
+#results{max-height:46vh;overflow-y:auto;margin-top:8px}
+#tabs{display:flex;gap:6px;margin-top:12px}
+#tabs button{padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.08);font-size:13px;font-weight:600}
+#tabs button.on{background:#fff;color:#000}
+#results .res img.sq{width:44px;height:44px}
+#results .note{color:var(--mute);font-size:13px;padding:8px 4px;margin:0}
+#keyrow{margin-top:10px;font-size:13px;color:var(--mute)}
+#keyrow summary{cursor:pointer}
+#keyrow p{margin:8px 0}
 .res{display:flex;align-items:center;gap:12px;padding:7px;border-radius:10px;cursor:pointer}
 .res:hover{background:rgba(255,255,255,.08)}
 .res img{width:64px;height:36px;border-radius:6px;object-fit:cover;flex:none;background:#222}
@@ -176,12 +184,13 @@ input[type=range]:disabled{opacity:.35;cursor:not-allowed}
  </div>
 
  <div id="searchbox" class="panel" hidden>
-  <form id="sform"><input id="q" type="search" placeholder="Search songs, artists…" autocomplete="off" aria-label="Search"><button class="btn" type="submit">Search</button></form>
-  <div id="keyrow" hidden>
-   <p style="margin-top:12px">Search uses YouTube’s free search service, which needs a free key from Google (about 3 minutes). <a href="https://developers.google.com/youtube/v3/getting-started" target="_blank" rel="noopener">How to get a key</a>. Paste it once and it’s saved on this computer.</p>
-   <form id="kform"><input id="key" type="text" placeholder="YouTube API key" autocomplete="off" aria-label="YouTube API key"><button class="btn" type="submit">Save key</button></form>
-  </div>
+  <form id="sform"><input id="q" type="search" placeholder="Search any song or artist" autocomplete="off" aria-label="Search"><button class="btn" type="submit">Search</button></form>
+  <div id="tabs" role="tablist"><button type="button" role="tab" data-tab="songs" class="on">Songs</button><button type="button" role="tab" data-tab="yt">YouTube videos</button></div>
   <div id="results"></div>
+  <details id="keyrow"><summary>Search not working? Add a free YouTube key</summary>
+   <p>Search works without a key, but uses free public services that are sometimes down. A free key from Google makes it reliable. <a href="https://developers.google.com/youtube/v3/getting-started" target="_blank" rel="noopener">How to get a key</a></p>
+   <form id="kform"><input id="key" type="text" placeholder="YouTube API key" autocomplete="off" aria-label="YouTube API key"><button class="btn" type="submit">Save key</button></form>
+  </details>
  </div>
  <div id="addbox" class="panel" hidden>
   <h2>Add a song or playlist</h2>
@@ -233,10 +242,10 @@ const base=[
  {k:'yt',id:'16YnOUnbE6s',t:'ROXANNE',a:'Arizona Zervas'},
  {k:'yt',id:'WrsFXgQk5UI',t:'XO Tour Llif3',a:'Lil Uzi Vert'}
 ];
-const keyOf=t=>t.k+':'+(t.id||t.url||t.uri);
+const keyOf=t=>t.k+':'+(t.id||t.url||t.uri||t.prev);
 let tracks=[...base,...store.get('np-added',[]).map(t=>({...t,added:true}))];
 tracks.forEach(t=>{if(t.k==='yt'&&!t.img)t.img=ytImg(t.id)});
-const saveAdded=()=>store.set('np-added',tracks.filter(t=>t.added).map(({k,id,url,uri,t,a,img,pending})=>({k,id,url,uri,t,a,img,pending})));
+const saveAdded=()=>store.set('np-added',tracks.filter(t=>t.added).map(({k,id,url,uri,prev,t,a,img,pending})=>({k,id,url,uri,prev,t,a,img,pending})));
 const lyricsOf=t=>store.get('np-lrc:'+keyOf(t),null);
 
 let cur=4,sel=4;
@@ -295,6 +304,13 @@ window.onYouTubeIframeAPIReady=()=>{
 };
 loadScript('https://www.youtube.com/iframe_api').catch(()=>toast('Couldn’t reach YouTube. Check your connection.'));
 
+const au=new Audio();au.preload='auto';
+au.addEventListener('timeupdate',()=>{if(active==='au')S.t=au.currentTime});
+au.addEventListener('durationchange',()=>{if(active==='au')S.d=au.duration||0});
+au.addEventListener('play',()=>active==='au'&&setPlaying(true));
+au.addEventListener('pause',()=>active==='au'&&setPlaying(false));
+au.addEventListener('ended',()=>active==='au'&&ended());
+au.addEventListener('error',()=>{if(active==='au'&&au.src){toast('This preview can’t play. Skipping.');setTimeout(()=>step(1),1500)}});
 let sc=null;
 async function scInit(){
  if(sc)return sc;
@@ -324,13 +340,13 @@ function spInit(uri){
 }
 
 const E={
- play(){({yt:()=>yt?.playVideo(),sc:()=>sc?.play(),sp:()=>sp?.resume()})[active]?.()},
- pause(){({yt:()=>yt?.pauseVideo(),sc:()=>sc?.pause(),sp:()=>sp?.pause()})[active]?.()},
- seek(s){S.t=s;({yt:()=>yt?.seekTo(s,true),sc:()=>sc?.seekTo(s*1000),sp:()=>sp?.seek(s)})[active]?.()},
+ play(){({yt:()=>yt?.playVideo(),sc:()=>sc?.play(),sp:()=>sp?.resume(),au:()=>au.play().catch(()=>{})})[active]?.()},
+ pause(){({yt:()=>yt?.pauseVideo(),sc:()=>sc?.pause(),sp:()=>sp?.pause(),au:()=>au.pause()})[active]?.()},
+ seek(s){S.t=s;({yt:()=>yt?.seekTo(s,true),sc:()=>sc?.seekTo(s*1000),sp:()=>sp?.seek(s),au:()=>{au.currentTime=s}})[active]?.()},
  time(){if(active==='yt'&&ytReady){S.t=yt.getCurrentTime()||0;S.d=yt.getDuration()||S.d}return S.t},
- volume(){const v=S.muted?0:S.vol;if(ytReady){S.muted?yt.mute():yt.unMute();yt.setVolume(S.vol)}sc?.setVolume(v)}
+ volume(){const v=S.muted?0:S.vol;if(ytReady){S.muted?yt.mute():yt.unMute();yt.setVolume(S.vol)}sc?.setVolume(v);au.muted=false;au.volume=v/100}
 };
-function stopOthers(k){if(k!=='yt'&&ytReady)yt.pauseVideo();if(k!=='sc')sc?.pause();if(k!=='sp')sp?.pause()}
+function stopOthers(k){if(k!=='yt'&&ytReady)yt.pauseVideo();if(k!=='sc')sc?.pause();if(k!=='sp')sp?.pause();if(k!=='au')au.pause()}
 async function start(t,play){
  S.t=0;S.d=0;setPlaying(false);active=t.k;stopOthers(t.k);
  app.classList.toggle('audio',t.k!=='yt');$('#art').style.backgroundImage=t.img?`url("${t.img.replace(/"/g,'%22')}")`:'none';
@@ -338,6 +354,7 @@ async function start(t,play){
  try{
   if(t.k==='yt'){want=()=>{if(!unlocked)yt.mute();E.volume();play?yt.loadVideoById(t.id):yt.cueVideoById(t.id);want=null};if(ytReady)want()}
   else if(t.k==='sc'){await scInit();if(active!=='sc'||tracks[cur]!==t)return;sc.load(t.url,{auto_play:play&&unlocked,callback:()=>{E.volume();sc.getDuration(d=>S.d=d/1000)}})}
+  else if(t.k==='au'){au.src=t.prev;E.volume();if(play)au.play().catch(()=>{au.muted=true;au.play().catch(()=>{})})}
   else if(t.k==='sp'){const fresh=!sp;await spInit(t.uri);if(active!=='sp'||tracks[cur]!==t)return;if(!fresh)sp.loadUri(t.uri);if(play&&unlocked)sp.play()}
  }catch{toast('Couldn’t load the '+({yt:'YouTube',sc:'SoundCloud',sp:'Spotify'})[t.k]+' player.')}
 }
@@ -457,30 +474,76 @@ $('#addform').addEventListener('submit',async e=>{
  if(p.k==='sp')toast('Spotify plays a 30-second preview unless you’re logged in to Spotify in this browser.');
 });
 
-/* ---------- search (YouTube Data API, key kept on this computer) ---------- */
+/* ---------- search: song catalog (iTunes / Deezer) + YouTube; songs play in full via YouTube ---------- */
 const unent=h=>{const d=document.createElement('textarea');d.innerHTML=h;return d.value};
 let apiKey=store.get('np-key','');
-function addYT(id,t,a,play){
- let i=tracks.findIndex(x=>x.k==='yt'&&x.id===id);
- if(i<0){tracks.push({k:'yt',id,t,a,img:ytImg(id),added:true});saveAdded();render();i=tracks.length-1}
- if(play){unlocked=true;load(i,true);pick(i)}else toast('Added '+t+' to the queue.');
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
+let jpN=0;
+function jsonp(url,ms=8000){return new Promise((ok,no)=>{const n='__np'+(++jpN)+Date.now(),sc=document.createElement('script');
+ const done=()=>{try{delete window[n]}catch{}sc.remove()},t=setTimeout(()=>{done();no(new Error('timeout'))},ms);
+ window[n]=d=>{clearTimeout(t);done();ok(d)};sc.onerror=()=>{clearTimeout(t);done();no(new Error('net'))};
+ sc.src=url+(url.includes('?')?'&':'?')+'callback='+n;document.head.appendChild(sc)})}
+async function catalog(q){
+ try{const j=await jsonp('https://itunes.apple.com/search?media=music&entity=song&limit=30&term='+encodeURIComponent(q));
+  const r=(j.results||[]).map(x=>({t:x.trackName,a:x.artistName,al:x.collectionName,img:(x.artworkUrl100||'').replace('100x100bb','600x600bb'),prev:x.previewUrl,dur:(x.trackTimeMillis||0)/1000}));
+  if(r.length)return r}catch{}
+ const j=await jsonp('https://api.deezer.com/search?output=jsonp&limit=30&q='+encodeURIComponent(q));
+ return(j.data||[]).map(x=>({t:x.title,a:x.artist?.name||'',al:x.album?.title||'',img:x.album?.cover_xl||x.album?.cover_big||'',prev:x.preview,dur:x.duration||0}));
 }
-$('#find').onclick=()=>{const b=$('#searchbox');b.hidden=!b.hidden;$('#addbox').hidden=true;if(!b.hidden){$('#keyrow').hidden=!!apiKey;(apiKey?$('#q'):$('#key')).focus()}};
-$('#kform').addEventListener('submit',e=>{e.preventDefault();apiKey=$('#key').value.trim();store.set('np-key',apiKey);$('#keyrow').hidden=!!apiKey;if(apiKey){$('#q').focus();if($('#q').value)$('#sform').requestSubmit()}});
-$('#sform').addEventListener('submit',async e=>{
- e.preventDefault();const q=$('#q').value.trim();if(!q)return;
- if(!apiKey){$('#keyrow').hidden=false;$('#key').focus();return}
- const R=$('#results');R.innerHTML='<p>Searching…</p>';
- try{
-  const r=await fetch('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=20&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(apiKey));
-  const j=await r.json();
-  if(!r.ok){const bad=/key/i.test(j.error?.message||'')||r.status===400;R.innerHTML='';if(bad){$('#keyrow').hidden=false;toast('That key didn’t work. Check it and save it again.')}else toast('Search failed: '+(j.error?.message||r.status));return}
-  const items=(j.items||[]).filter(x=>x.id?.videoId);
-  R.innerHTML=items.length?items.map(x=>{const id=x.id.videoId,t=unent(x.snippet.title),a=unent(x.snippet.channelTitle).replace(/ - Topic$/,'');
-   return `<div class="res" data-id="${esc(id)}" data-t="${esc(t)}" data-a="${esc(a)}"><img src="${esc(ytImg(id))}" alt=""><div><b>${esc(t)}</b><span>${esc(a)}</span></div><button aria-label="Add to queue" title="Add to queue">+</button></div>`}).join(''):'<p>No results.</p>';
- }catch{R.innerHTML='';toast('Couldn’t reach YouTube search.')}
+const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.adminforge.de','https://api.piped.private.coffee','https://pipedapi.leptons.xyz'];
+const INV=['https://inv.nadeko.net','https://invidious.nerdvpn.de','https://invidious.privacyredirect.com','https://yewtu.be'];
+async function ytSearch(q){
+ if(apiKey){const r=await fetch('https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=20&q='+encodeURIComponent(q)+'&key='+encodeURIComponent(apiKey));
+  const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error?.message||'search failed'),{key:true});
+  return(j.items||[]).filter(x=>x.id?.videoId).map(x=>({id:x.id.videoId,t:unent(x.snippet.title),a:unent(x.snippet.channelTitle).replace(/ - Topic$/,'')}))}
+ const tries=[...PIPED.map(h=>fetch(h+'/search?filter=videos&q='+encodeURIComponent(q)).then(r=>r.json()).then(j=>(j.items||[]).filter(x=>x.url&&x.type!=='channel').map(x=>({id:(x.url.match(/v=([\w-]{11})/)||[])[1],t:x.title,a:(x.uploaderName||'').replace(/ - Topic$/,''),dur:x.duration}))) ),
+  ...INV.map(h=>fetch(h+'/api/v1/search?type=video&q='+encodeURIComponent(q)).then(r=>r.json()).then(j=>(Array.isArray(j)?j:[]).filter(x=>x.videoId).map(x=>({id:x.videoId,t:x.title,a:(x.author||'').replace(/ - Topic$/,''),dur:x.lengthSeconds}))))]
+  .map(p=>withTimeout(p,7000).then(r=>{r=r.filter(x=>x.id);if(!r.length)throw 0;return r}));
+ return Promise.any(tries);
+}
+// find the full song on YouTube for a catalog result; fall back to the 30-second preview
+async function resolveSong(c){
+ try{const r=await ytSearch(c.a+' - '+c.t);
+  const norm=x=>x.toLowerCase().replace(/[^a-z0-9]+/g,' ');const want=norm(c.t).split(' ').filter(w=>w.length>1);
+  const ok=r.filter(x=>want.every(w=>norm(x.t).includes(w)));const pool=ok.length?ok:r;
+  const best=c.dur?pool.find(x=>!x.dur||Math.abs(x.dur-c.dur)<30)||pool[0]:pool[0];
+  if(best)return{k:'yt',id:best.id};
+ }catch(e){if(e&&e.key)toast('Your YouTube key didn’t work, so search is using the free services.')}
+ return c.prev?{k:'au',prev:c.prev}:null;
+}
+let tab='songs',cat=[],vids=[];
+function addTrack(t,play){
+ let i=tracks.findIndex(x=>keyOf(x)===keyOf(t));
+ if(i<0){tracks.push({...t,added:true});saveAdded();render();i=tracks.length-1}
+ if(play){unlocked=true;load(i,true);pick(i)}else toast('Added '+t.t+' to the queue.');
+}
+const note=m=>`<p class="note">${esc(m)}</p>`;
+function showResults(){
+ const R=$('#results'),list=tab==='songs'?cat:vids;
+ R.innerHTML=list.length?list.map((x,n)=>`<div class="res" data-n="${n}"><img class="${tab==='songs'?'sq':''}" src="${esc(x.img||ytImg(x.id))}" alt=""><div><b>${esc(x.t)}</b><span>${esc(x.a)}${x.al?' · '+esc(x.al):''}</span></div><button aria-label="Add to queue" title="Add to queue">+</button></div>`).join(''):note($('#q').value?'No results.':'Type a song or artist above.');
+}
+async function runSearch(){
+ const q=$('#q').value.trim();if(!q)return;const R=$('#results');R.innerHTML=note('Searching…');
+ const [c,v]=await Promise.allSettled([catalog(q),ytSearch(q)]);
+ cat=c.status==='fulfilled'?c.value:[];vids=v.status==='fulfilled'?v.value:[];
+ if(v.status==='rejected'&&v.reason&&v.reason.key)toast('Your YouTube key didn’t work. Check it under “Search not working?”.');
+ if(!cat.length&&vids.length&&tab==='songs')setTab('yt');else showResults();
+ if(!cat.length&&!vids.length)R.innerHTML=note('Search services didn’t answer. Try again in a moment, or add a free YouTube key below.');
+}
+function setTab(t){tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));showResults()}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.tab)});
+$('#find').onclick=()=>{const b=$('#searchbox');b.hidden=!b.hidden;$('#addbox').hidden=true;if(!b.hidden){$('#key').value=apiKey;$('#q').focus();showResults()}};
+$('#kform').addEventListener('submit',e=>{e.preventDefault();apiKey=$('#key').value.trim();store.set('np-key',apiKey);$('#keyrow').open=false;toast(apiKey?'Key saved.':'Key removed.');if($('#q').value)runSearch()});
+$('#sform').addEventListener('submit',e=>{e.preventDefault();runSearch()});
+$('#results').addEventListener('click',async e=>{
+ const r=e.target.closest('.res');if(!r)return;const play=!e.target.closest('button'),x=(tab==='songs'?cat:vids)[+r.dataset.n];if(!x)return;
+ if(tab==='yt'){addTrack({k:'yt',id:x.id,t:x.t,a:x.a,img:ytImg(x.id)},play);return}
+ toast('Finding the full song…');
+ const src=await resolveSong(x);
+ if(!src){toast('Couldn’t find a playable version of '+x.t+'.');return}
+ if(src.k==='au')toast('Full song not found, so this plays the 30-second preview.');
+ addTrack({...src,t:x.t,a:x.a,img:x.img},play);
 });
-$('#results').addEventListener('click',e=>{const r=e.target.closest('.res');if(!r)return;addYT(r.dataset.id,r.dataset.t,r.dataset.a,!e.target.closest('button'))});
 
 /* ---------- YouTube playlist import ---------- */
 async function importList(list){
